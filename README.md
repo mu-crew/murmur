@@ -128,8 +128,8 @@ focus the pane. Upgrading from 2.x? See
 [docs/setup.md](docs/setup.md#coming-from-murmur-2x).
 
 The `PREFIX a` picker is [muster](https://github.com/mu-crew/muster), a separate
-tool (`npm i -g @mu-crew/muster`, plus the TPM plugin `mu-crew/muster`, which
-only binds keys). `murmur pick` is gone.
+tool (`npm i -g @mu-crew/muster`, plus `run-shell "muster bind"` in
+`tmux.conf` to bind the keys). `murmur pick` is gone.
 
 A server plus pane id is the address (a tmux server and pane id, or a Rex block
 id); without one there is nothing to jump to. Remote tmux agents need vtmux on
