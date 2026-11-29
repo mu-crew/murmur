@@ -1803,12 +1803,13 @@ type Call = [string, string[]];
 const APP_CLIENTS = JSON.stringify({
   clients: [
     { client_id: "client:cli" },
-    { client_id: "client:01app", info: { kind: "app", label: "mac" } },
+    { client_id: "client:01app", info: { kind: "app", label: "mac" }, principal: { pid: 111 } },
   ],
 });
 const CLIENT_LS = ["--autostart=false", "client", "ls", "--json"];
 const HOSTS_LS = ["--autostart=false", "hosts", "--json"];
 const NO_HOSTS = JSON.stringify({ hosts: [] });
+const RUNS_REX_APP = "/Applications/Rex.app/Contents/MacOS/Rex";
 
 /**
  * Records every call. `rex client ls` reports Rex.app connected and `rex hosts`
@@ -1822,11 +1823,14 @@ function recorder(answer: (file: string, args: string[]) => ReturnType<Runner> =
   const run: Runner = (file, args) => {
     const isClientLs = file === "rex" && args.join(" ") === CLIENT_LS.join(" ");
     const isHostsLs = file === "rex" && args.join(" ") === HOSTS_LS.join(" ");
+    const isPs = file === "ps";
     if (isClientLs) listed += 1;
-    else if (!isHostsLs) calls.push([file, args]);
+    else if (!isHostsLs && !isPs) calls.push([file, args]);
     const answered = answer(file, args);
     if (isClientLs && answered.stdout === "" && answered.status === 0) return ok(APP_CLIENTS);
     if (isHostsLs && answered.stdout === "" && answered.status === 0) return ok(NO_HOSTS);
+    // Every pid is this machine's Rex.app unless a test says otherwise.
+    if (isPs && answered.stdout === "" && answered.status === 0) return ok(RUNS_REX_APP);
     return answered;
   };
   return { calls, run, listed: () => listed };
@@ -1907,7 +1911,9 @@ test("a remote Rex jump never sends an unpinned -S select when the local app has
   peer("p", "remote-host");
   store.setPeerRexHost("p", "me@p");
   const unlabelled = ok(
-    JSON.stringify({ clients: [{ client_id: "client:01app", info: { kind: "app" } }] }),
+    JSON.stringify({
+      clients: [{ client_id: "client:01app", info: { kind: "app" }, principal: { pid: 111 } }],
+    }),
   );
   const { calls, run } = recorder((file, args) =>
     file === "rex" && args.includes("client") ? unlabelled : ok(),
@@ -2044,11 +2050,7 @@ function appsOnServer(localPid: number | null, remotes: number) {
   const listed = JSON.stringify({ clients });
   return (file: string, args: string[]): ReturnType<Runner> => {
     if (file === "ps") {
-      return ok(
-        args[1] === String(localPid)
-          ? "/Applications/Rex.app/Contents/MacOS/Rex"
-          : "sshd-session: martin",
-      );
+      return ok(args[1] === String(localPid) ? RUNS_REX_APP : "sshd-session: martin");
     }
     return file === "rex" && args.includes("client") ? ok(listed) : ok();
   };
@@ -2078,6 +2080,25 @@ test("with three Rex.app clients and none running here a Rex jump stops before f
   expect(rexCalls(calls)).toEqual([]);
 });
 
+test("a lone Rex.app that is not on this machine is not used: the jump stops before focusing", () => {
+  // The only app client is another machine's, attached over ssh.
+  peer("p", "remote-host");
+  store.setPeerRexHost("p", "me@p");
+  const { calls, run } = recorder(appsOnServer(null, 0));
+  const result = jumpToAgent(store, rexView({ host_id: "LOCAL", local: true }), fakeMux(), run, {});
+  expect(result).toMatchObject({ ok: false, reason: "attach_failed" });
+  expect(result.ok ? "" : result.message).toMatch(/nothing here to show it in/);
+  expect(rexCalls(calls)).toEqual([]);
+});
+
+test("a lone local Rex.app is used without -C", () => {
+  const { calls, run } = recorder(appsOnServer(111, 0));
+  expect(
+    jumpToAgent(store, rexView({ host_id: "LOCAL", local: true }), fakeMux(), run, {}),
+  ).toEqual({ ok: true });
+  expect(rexCalls(calls).at(-1)).toEqual(["rex", ["--autostart=false", ...SELECT]]);
+});
+
 test("with two Rex.app clients a local Rex jump selects at the one running here", () => {
   const { calls, run } = recorder(twoApps(111));
   expect(
@@ -2105,6 +2126,23 @@ test("with two Rex.app clients and none running here a Rex jump stops before foc
   store.setPeerRexHost("p", "me@p");
   const { calls, run } = recorder(twoApps(null));
   const result = jumpToAgent(store, rexView(), fakeMux(), run, {});
+  expect(result).toMatchObject({ ok: false, reason: "attach_failed" });
+  expect(result.ok ? "" : result.message).toMatch(/nothing here to show it in/);
+  expect(rexCalls(calls)).toEqual([]);
+});
+
+test("with two Rex.app clients both running here the jump stops and asks for $REX_CLIENT", () => {
+  // Two local Rex.apps: nothing says which one, so refuse rather than guess.
+  const both = JSON.stringify({
+    clients: [
+      { client_id: "client:01a", info: { kind: "app", label: "a" }, principal: { pid: 111 } },
+      { client_id: "client:01b", info: { kind: "app", label: "b" }, principal: { pid: 112 } },
+    ],
+  });
+  const { calls, run } = recorder((file, args) =>
+    file === "rex" && args.includes("client") ? ok(both) : ok(),
+  );
+  const result = jumpToAgent(store, rexView({ host_id: "LOCAL", local: true }), fakeMux(), run, {});
   expect(result).toMatchObject({ ok: false, reason: "attach_failed" });
   expect(result.ok ? "" : result.message).toMatch(/several Rex\.app clients.*\$REX_CLIENT/);
   expect(rexCalls(calls)).toEqual([]);

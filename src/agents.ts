@@ -373,12 +373,14 @@ function pidRunsRexApp(run: Runner, pid: unknown): boolean {
 }
 
 /**
- * This machine's Rex.app client on the local server (`rex client ls`),
- * honouring `$REX_CLIENT` (by label or ID). Null with no `rex`, no running
- * server, or only CLI clients. "ambiguous" when several app clients are
- * connected (another machine's Rex.app attached over ssh) and none, or more
- * than one, is a Rex.app running here: `rex do` without `-C` refuses that too.
- * `shared` says an untargeted call would be ambiguous, so `-C` is needed.
+ * This machine's Rex.app client on the local server (`rex client ls`). The rule
+ * is the same whatever the count: the app must be a Rex.app running HERE, since
+ * a session shown in another machine's Rex.app is on someone else's screen.
+ * `$REX_CLIENT` (label or ID) is an explicit choice and skips the check.
+ *
+ * Null with no `rex`, no running server, or no local Rex.app. "ambiguous" when
+ * more than one local Rex.app is connected. `shared` says other app clients
+ * share the server, so an untargeted `rex do` would be ambiguous and needs `-C`.
  */
 function localRexApp(run: Runner, client: string | undefined): LocalRexApp | "ambiguous" | null {
   const listed = run("rex", rexArgv(null, ["client", "ls", "--json"]));
@@ -410,15 +412,13 @@ function localRexApp(run: Runner, client: string | undefined): LocalRexApp | "am
     });
   }
   const shared = apps.length > 1;
-  const named = client
-    ? apps.filter((app) => app.label === client || app.id.endsWith(client))
-    : apps;
-  let chosen = named;
-  if (!client && named.length > 1) {
-    chosen = named.filter((app) => pidRunsRexApp(run, app.pid));
-    if (chosen.length !== 1) return "ambiguous";
+  if (client) {
+    const [named] = apps.filter((app) => app.label === client || app.id.endsWith(client));
+    return named ? { id: named.id, label: named.label, shared } : null;
   }
-  const [app] = chosen;
+  const local = apps.filter((app) => pidRunsRexApp(run, app.pid));
+  if (local.length > 1) return "ambiguous";
+  const [app] = local;
   return app ? { id: app.id, label: app.label, shared } : null;
 }
 
