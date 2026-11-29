@@ -2028,22 +2028,20 @@ test("without a Rex.app here a Rex jump fails before touching the owning machine
 });
 
 /**
- * Two Rex.app clients on this machine's server: the one running here (pid 111,
- * label "mac") and another machine's attached over ssh (pid 222, "other").
- * `ps` says which process is a Rex.app; `localPid` picks the local one (or
- * none, to make them indistinguishable).
+ * This machine's Rex.app (pid 111, label "mac") plus `remotes` other machines'
+ * Rex.apps attached over ssh (pids 222, 223...). `ps` says which process is a
+ * Rex.app; `localPid` picks the local one (null: none runs here).
  */
-function twoApps(localPid: number | null) {
-  const clients = JSON.stringify({
-    clients: [
-      {
-        client_id: "client:01other",
-        info: { kind: "app", label: "other" },
-        principal: { pid: 222 },
-      },
-      { client_id: "client:01mac", info: { kind: "app", label: "mac" }, principal: { pid: 111 } },
-    ],
-  });
+function appsOnServer(localPid: number | null, remotes: number) {
+  const clients = [
+    ...Array.from({ length: remotes }, (_, i) => ({
+      client_id: `client:01other${i}`,
+      info: { kind: "app", label: `other${i}` },
+      principal: { pid: 222 + i },
+    })),
+    { client_id: "client:01mac", info: { kind: "app", label: "mac" }, principal: { pid: 111 } },
+  ];
+  const listed = JSON.stringify({ clients });
   return (file: string, args: string[]): ReturnType<Runner> => {
     if (file === "ps") {
       return ok(
@@ -2052,11 +2050,33 @@ function twoApps(localPid: number | null) {
           : "sshd-session: martin",
       );
     }
-    return file === "rex" && args.includes("client") ? ok(clients) : ok();
+    return file === "rex" && args.includes("client") ? ok(listed) : ok();
   };
 }
 
+const twoApps = (localPid: number | null) => appsOnServer(localPid, 1);
+
 const rexCalls = (calls: Call[]) => calls.filter(([file]) => file === "rex");
+
+test("with three Rex.app clients the one running here is still the one selected", () => {
+  const { calls, run } = recorder(appsOnServer(111, 2));
+  expect(
+    jumpToAgent(store, rexView({ host_id: "LOCAL", local: true }), fakeMux(), run, {}),
+  ).toEqual({ ok: true });
+  expect(rexCalls(calls).at(-1)).toEqual([
+    "rex",
+    ["--autostart=false", "-C", "client:01mac", ...SELECT],
+  ]);
+});
+
+test("with three Rex.app clients and none running here a Rex jump stops before focusing anything", () => {
+  peer("p", "remote-host");
+  store.setPeerRexHost("p", "me@p");
+  const { calls, run } = recorder(appsOnServer(null, 2));
+  const result = jumpToAgent(store, rexView(), fakeMux(), run, {});
+  expect(result).toMatchObject({ ok: false, reason: "attach_failed" });
+  expect(rexCalls(calls)).toEqual([]);
+});
 
 test("with two Rex.app clients a local Rex jump selects at the one running here", () => {
   const { calls, run } = recorder(twoApps(111));
@@ -2094,11 +2114,11 @@ test("with two Rex.app clients, $REX_CLIENT picks one without asking ps", () => 
   const { calls, run } = recorder(twoApps(null));
   expect(
     jumpToAgent(store, rexView({ host_id: "LOCAL", local: true }), fakeMux(), run, {
-      REX_CLIENT: "other",
+      REX_CLIENT: "other0",
     }),
   ).toEqual({ ok: true });
   expect(calls.some(([file]) => file === "ps")).toBe(false);
-  expect(rexCalls(calls).at(-1)).toEqual(["rex", ["--autostart=false", "-C", "other", ...SELECT]]);
+  expect(rexCalls(calls).at(-1)).toEqual(["rex", ["--autostart=false", "-C", "other0", ...SELECT]]);
 });
 
 test("in a Rex pane the shown tab retries at the local app when select is ambiguous", () => {
