@@ -331,7 +331,9 @@ export function registerPeer(program: Command): void {
         // dropped the first); the targets only filter the ssh hosts.
         const configured = new Set(peers.map((entry) => entry.target));
         const discovered = options.all ? sshHosts().filter((host) => !configured.has(host)) : [];
-        const rexHosts = peers.length > 0 ? rexHostLabels() : new Set<string>();
+        const rexHosts = peers.some((entry) => entry.rex_host === null)
+          ? rexHostLabels()
+          : new Set<string>();
         const now = Date.now();
 
         const rows = [

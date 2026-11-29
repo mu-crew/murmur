@@ -801,13 +801,14 @@ test("a remote Rex glance falls back to the peer's own rex over ssh", async () =
 
 test("a remote Rex glance with no Rex host goes over ssh; a failed peer skips only the ssh", () => {
   const agent = remoteRexAgent(null);
-  let rexRan = false;
-  const rex = () => {
-    rexRan = true;
+  let rexCaptureRan = false;
+  const rex = (args: string[]) => {
+    if (args.includes("hosts")) return '{"hosts":[]}';
+    rexCaptureRan = true;
     return "REX";
   };
   expect(glance(store, agent, 40, () => "VIA_SSH", rex)).toContain("VIA_SSH");
-  expect(rexRan).toBe(false);
+  expect(rexCaptureRan).toBe(false);
 
   store.replacePeerSnapshot("bubba", { ok: false, at: Date.now(), error: "denied" });
   let dialled = false;
@@ -821,6 +822,42 @@ test("a remote Rex glance with no Rex host goes over ssh; a failed peer skips on
   store.setPeerRexHost("bubba", "me@bubba");
   expect(glance(store, agent, 40, ssh, rex)).toContain("REX");
   expect(dialled).toBe(false);
+});
+
+test("a remote Rex glance auto-resolves rex_host from rex hosts --json (sync and async)", async () => {
+  const agent = remoteRexAgent(null);
+  const syncCalls: string[][] = [];
+  const rexSync = (args: string[]) => {
+    syncCalls.push(args);
+    return args.includes("hosts")
+      ? JSON.stringify({ hosts: [{ host: { label: "bubba" } }] })
+      : "AUTO_SYNC_OK";
+  };
+  expect(glance(store, agent, 5, () => "SSH", rexSync)).toContain("AUTO_SYNC_OK");
+  expect(syncCalls).toEqual([
+    ["--autostart=false", "hosts", "--json"],
+    ["-S", "bubba", "--autostart=false", ...REX_CAPTURE],
+  ]);
+
+  const asyncCalls: string[][] = [];
+  expect(
+    await glanceAsync(
+      store,
+      agent,
+      5,
+      async () => "SSH",
+      async (args) => {
+        asyncCalls.push(args);
+        return args.includes("hosts")
+          ? JSON.stringify({ hosts: [{ host: { label: "bubba" } }] })
+          : "AUTO_ASYNC_OK";
+      },
+    ),
+  ).toContain("AUTO_ASYNC_OK");
+  expect(asyncCalls).toEqual([
+    ["--autostart=false", "hosts", "--json"],
+    ["-S", "bubba", "--autostart=false", ...REX_CAPTURE],
+  ]);
 });
 
 test("a real local Rex glance keeps the tail of a capture far over 1 MiB", async () => {

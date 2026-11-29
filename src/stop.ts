@@ -320,7 +320,8 @@ export async function stopPane(
 ): Promise<StopOutcome> {
   const capture = deps.capture ?? captureCommand;
   const bounds = deps.bounds ?? STOP_BOUNDS;
-  const route = inputRoute(store, pane);
+  const useDefaultRunners = deps.run === undefined && deps.capture === undefined;
+  const route = inputRoute(store, pane, useDefaultRunners ? undefined : new Set());
   if (!pane.local && !route.target)
     return { delivered: false, message: `no peer for ${pane.host}` };
 

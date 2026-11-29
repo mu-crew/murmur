@@ -395,7 +395,8 @@ async function deliver(
   makeDelivery: (route: InputRoute) => InputDelivery,
   run: InputRunner,
 ): Promise<InputResult> {
-  const route = inputRoute(store, pane);
+  // Custom test runners (run !== runInput) do not spawn the real `rex` binary.
+  const route = inputRoute(store, pane, run === runInput ? undefined : new Set());
   if (!pane.local && !route.target) return { ok: false, message: `no peer for ${pane.host}` };
   try {
     await run(makeDelivery(route));
@@ -456,7 +457,15 @@ export function acknowledgeAttention(
     clearLocal(pane.pane, pane.server);
     return Promise.resolve({ ok: true });
   }
-  return deliver(store, pane, (route) => buildClearDelivery(pane, route.target ?? ""), run);
+  const resolved = peerForHost(store, pane.host_id);
+  if (!resolved) return Promise.resolve({ ok: false, message: `no peer for ${pane.host}` });
+  return run(buildClearDelivery(pane, resolved.target)).then(
+    () => ({ ok: true as const }),
+    (error) => ({
+      ok: false as const,
+      message: error instanceof Error ? error.message : String(error),
+    }),
+  );
 }
 
 export function sendEscape(

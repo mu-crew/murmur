@@ -1607,7 +1607,8 @@ test("in a Rex pane the new tab is shown in Rex.app: the block's session is look
     localView({ agent_name: "worker-1" }),
     fakeMux({ livePanes: () => new Set([asPaneId("%9")]) }),
     (_file, args) => {
-      calls.push(args);
+      if (!args.includes("client")) calls.push(args);
+      if (args.includes("client")) return ok(APP_CLIENTS);
       if (args.includes("window")) return ok('{"window_id":"window:new","block_ids":["block:n"]}');
       if (args.includes("inspect")) return ok('{"session_id":"session:s1","windows":[]}');
       return ok();
@@ -1635,7 +1636,9 @@ test("in a Rex pane with a session ID the new tab is shown without a lookup", ()
     store,
     localView({ agent_name: "worker-1" }),
     fakeMux({ livePanes: () => new Set([asPaneId("%9")]) }),
-    (_file, args) => {
+    (file, args) => {
+      if (file === "ps") return ok(RUNS_REX_APP);
+      if (args.includes("client")) return ok(APP_CLIENTS);
       calls.push(args);
       return args.includes("window") ? ok('{"window_id":"window:new"}') : ok();
     },
@@ -1820,12 +1823,14 @@ const RUNS_REX_APP = "/Applications/Rex.app/Contents/MacOS/Rex";
 function recorder(answer: (file: string, args: string[]) => ReturnType<Runner> = () => ok()) {
   const calls: Call[] = [];
   let listed = 0;
+  let psCalls = 0;
   const run: Runner = (file, args) => {
     const isClientLs = file === "rex" && args.join(" ") === CLIENT_LS.join(" ");
     const isHostsLs = file === "rex" && args.join(" ") === HOSTS_LS.join(" ");
     const isPs = file === "ps";
     if (isClientLs) listed += 1;
-    else if (!isHostsLs && !isPs) calls.push([file, args]);
+    else if (isPs) psCalls += 1;
+    else if (!isHostsLs) calls.push([file, args]);
     const answered = answer(file, args);
     if (isClientLs && answered.stdout === "" && answered.status === 0) return ok(APP_CLIENTS);
     if (isHostsLs && answered.stdout === "" && answered.status === 0) return ok(NO_HOSTS);
@@ -1833,7 +1838,7 @@ function recorder(answer: (file: string, args: string[]) => ReturnType<Runner> =
     if (isPs && answered.stdout === "" && answered.status === 0) return ok(RUNS_REX_APP);
     return answered;
   };
-  return { calls, run, listed: () => listed };
+  return { calls, run, listed: () => listed, psCalls: () => psCalls };
 }
 
 const FOCUS = [
@@ -1918,12 +1923,10 @@ test("a remote Rex jump never sends an unpinned -S select when the local app has
   const { calls, run } = recorder((file, args) =>
     file === "rex" && args.includes("client") ? unlabelled : ok(),
   );
-  expect(jumpToAgent(store, rexView(), fakeMux(), run, {})).toEqual({ ok: true });
-  expect(calls).toEqual([
-    ["rex", ["-S", "me@p", "--autostart=false", ...FOCUS]],
-    ["rex", ["--autostart=false", ...SELECT]],
-    ...RAISE_REX,
-  ]);
+  const result = jumpToAgent(store, rexView(), fakeMux(), run, {});
+  expect(result).toMatchObject({ ok: false, reason: "attach_failed" });
+  expect(result.ok ? "" : result.message).toMatch(/has no label.*me@p/);
+  expect(calls).toEqual([["rex", ["-S", "me@p", "--autostart=false", ...FOCUS]]]);
 });
 
 test("a remote Rex jump whose -S select exits 3 says Rex.app does not show that server", () => {
@@ -1948,21 +1951,16 @@ test("a remote Rex jump whose -S select exits 1 mentions Remote Control and the 
   expect(result.ok ? "" : result.message).toMatch(/Remote Control.*me@p/);
 });
 
-test("a remote Rex jump whose rex -S focus fails focuses over the peer's warm ssh instead", () => {
+test("a remote Rex jump whose rex -S focus fails focuses over ssh and stops without hitting -S again", () => {
   peer("p", "remote-host");
   store.setPeerRexHost("p", "me@p");
   const { calls, run } = recorder((file, args) =>
-    file === "rex" && args[0] === "-S" && args.includes("session.focus_block")
-      ? { status: 1, stdout: "", failed: false }
-      : ok(),
+    file === "rex" && args[0] === "-S" ? { status: 1, stdout: "", failed: false } : ok(),
   );
-  expect(jumpToAgent(store, rexView(), fakeMux(), run, {})).toEqual({ ok: true });
-  expect(calls.map(([file]) => file)).toEqual([
-    "rex",
-    "ssh",
-    "rex",
-    ...(process.platform === "darwin" ? ["osascript"] : []),
-  ]);
+  const result = jumpToAgent(store, rexView(), fakeMux(), run, {});
+  expect(result).toMatchObject({ ok: false, reason: "attach_failed" });
+  expect(result.ok ? "" : result.message).toMatch(/rex -S me@p.*did not answer/);
+  expect(calls.map(([file]) => file)).toEqual(["rex", "ssh"]);
   const ssh = calls[1]?.[1] ?? [];
   expect(ssh.slice(0, SSH_OPTIONS.length)).toEqual(SSH_OPTIONS);
   expect(ssh.at(-2)).toBe("p");
@@ -1972,11 +1970,9 @@ test("a remote Rex jump whose rex -S focus fails focuses over the peer's warm ss
 
 test("a remote Rex jump with no Rex host goes straight to ssh, and says how to set one", () => {
   peer("p", "remote-host");
-  const { calls, run } = recorder((_file, args) =>
-    args.includes("session.select") ? { status: 1, stdout: "", failed: false } : ok(),
-  );
+  const { calls, run } = recorder();
   const result = jumpToAgent(store, rexView(), fakeMux(), run, {});
-  expect(calls.map(([file]) => file)).toEqual(["ssh", "rex"]);
+  expect(calls.map(([file]) => file)).toEqual(["ssh"]);
   expect(result).toMatchObject({ ok: false, reason: "attach_failed" });
   expect(result.ok ? "" : result.message).toMatch(/does not show that machine's Rex server/);
   expect(result.ok ? "" : result.message).toMatch(/murmur peer set p --rex-host <label>/);
@@ -2082,8 +2078,6 @@ test("with three Rex.app clients and none running here a Rex jump stops before f
 
 test("a lone Rex.app that is not on this machine is not used: the jump stops before focusing", () => {
   // The only app client is another machine's, attached over ssh.
-  peer("p", "remote-host");
-  store.setPeerRexHost("p", "me@p");
   const { calls, run } = recorder(appsOnServer(null, 0));
   const result = jumpToAgent(store, rexView({ host_id: "LOCAL", local: true }), fakeMux(), run, {});
   expect(result).toMatchObject({ ok: false, reason: "attach_failed" });
@@ -2144,22 +2138,22 @@ test("with two Rex.app clients both running here the jump stops and asks for $RE
   );
   const result = jumpToAgent(store, rexView({ host_id: "LOCAL", local: true }), fakeMux(), run, {});
   expect(result).toMatchObject({ ok: false, reason: "attach_failed" });
-  expect(result.ok ? "" : result.message).toMatch(/several Rex\.app clients.*\$REX_CLIENT/);
+  expect(result.ok ? "" : result.message).toMatch(/several Rex\.app instances.*\$REX_CLIENT/);
   expect(rexCalls(calls)).toEqual([]);
 });
 
 test("with two Rex.app clients, $REX_CLIENT picks one without asking ps", () => {
-  const { calls, run } = recorder(twoApps(null));
+  const { calls, run, psCalls } = recorder(twoApps(null));
   expect(
     jumpToAgent(store, rexView({ host_id: "LOCAL", local: true }), fakeMux(), run, {
       REX_CLIENT: "other0",
     }),
   ).toEqual({ ok: true });
-  expect(calls.some(([file]) => file === "ps")).toBe(false);
+  expect(psCalls()).toBe(0);
   expect(rexCalls(calls).at(-1)).toEqual(["rex", ["--autostart=false", "-C", "other0", ...SELECT]]);
 });
 
-test("in a Rex pane the shown tab retries at the local app when select is ambiguous", () => {
+test("in a Rex pane the shown tab pins -C to the local app when several are connected", () => {
   const apps = twoApps(111);
   const calls: Call[] = [];
   jumpToAgent(
@@ -2167,32 +2161,59 @@ test("in a Rex pane the shown tab retries at the local app when select is ambigu
     localView({ agent_name: "worker-1" }),
     fakeMux({ livePanes: () => new Set([asPaneId("%9")]) }),
     (file, args) => {
-      calls.push([file, args]);
+      if (!args.includes("client") && file !== "ps") calls.push([file, args]);
       if (args.includes("window")) return ok('{"window_id":"window:new"}');
-      if (args.includes("session.select") && !args.includes("-C")) {
-        return {
-          status: 1,
-          stdout: "",
-          failed: false,
-          stderr: "Error: client target default is ambiguous: multiple app clients are connected",
-        };
-      }
       return apps(file, args);
     },
     { TERM_PROGRAM: "rex", REX_SESSION: "session:abc" },
   );
-  expect(rexCalls(calls).at(-1)).toEqual([
-    "rex",
+  expect(rexCalls(calls)).toEqual([
     [
-      "--autostart=false",
-      "-C",
-      "client:01mac",
-      "do",
-      "session.select",
-      "session_id=session:abc",
-      "window_id=window:new",
+      "rex",
+      [
+        "--autostart=false",
+        "window",
+        "new",
+        "-s",
+        "session:abc",
+        "--json",
+        "worker-1",
+        "--",
+        "sh",
+        "-c",
+        "tmux attach -t '%9'",
+      ],
+    ],
+    [
+      "rex",
+      [
+        "--autostart=false",
+        "-C",
+        "client:01mac",
+        "do",
+        "session.select",
+        "session_id=session:abc",
+        "window_id=window:new",
+      ],
     ],
   ]);
+});
+
+test("in a Rex pane the new tab is not shown on a lone remote Rex.app", () => {
+  const apps = appsOnServer(null, 0);
+  const calls: Call[] = [];
+  jumpToAgent(
+    store,
+    localView({ agent_name: "worker-1" }),
+    fakeMux({ livePanes: () => new Set([asPaneId("%9")]) }),
+    (file, args) => {
+      if (!args.includes("client") && file !== "ps") calls.push([file, args]);
+      if (args.includes("window")) return ok('{"window_id":"window:new"}');
+      return apps(file, args);
+    },
+    { TERM_PROGRAM: "rex", REX_SESSION: "session:abc" },
+  );
+  expect(calls.some(([, args]) => args.includes("session.select"))).toBe(false);
 });
 
 test("with $REX_CLIENT set, only that app client counts", () => {

@@ -442,7 +442,7 @@ function jumpToRex(store: Store, agent: PaneView, run: Runner, env: NodeJS.Proce
     return {
       ok: false,
       reason: "attach_failed",
-      message: `${label} is a Rex pane on ${agent.host}, but several Rex.app clients are connected to this machine's Rex server and none could be told apart as this machine's own. Set $REX_CLIENT to the label of the one to use.`,
+      message: `${label} is a Rex pane on ${agent.host}, but several Rex.app instances are running on this machine. Set $REX_CLIENT to the label of the one to use.`,
     };
   }
   if (!localApp) {
@@ -459,17 +459,21 @@ function jumpToRex(store: Store, agent: PaneView, run: Runner, env: NodeJS.Proce
     JSON.stringify({ session_id: agent.session, block_id: agent.pane }),
   ];
   let focused: boolean;
+  let focusedViaRexHost = false;
   let hint = "";
   if (!route) focused = succeeded(run("rex", rexArgv(null, focus)));
   else {
-    focused = route.rexHost !== null && succeeded(run("rex", rexArgv(route.rexHost, focus)));
-    focused ||= succeeded(
-      run("ssh", [
-        ...SSH_OPTIONS,
-        route.target,
-        ["rex", ...rexArgv(null, focus)].map(shellQuote).join(" "),
-      ]),
-    );
+    focusedViaRexHost =
+      route.rexHost !== null && succeeded(run("rex", rexArgv(route.rexHost, focus)));
+    focused =
+      focusedViaRexHost ||
+      succeeded(
+        run("ssh", [
+          ...SSH_OPTIONS,
+          route.target,
+          ["rex", ...rexArgv(null, focus)].map(shellQuote).join(" "),
+        ]),
+      );
     if (route.rexHost === null) {
       hint = ` Set its Rex host with \`murmur peer set ${route.peer.name} --rex-host <label>\`.`;
     }
@@ -481,11 +485,25 @@ function jumpToRex(store: Store, agent: PaneView, run: Runner, env: NodeJS.Proce
       message: `could not focus ${label} in Rex on ${agent.host} (session.focus_block failed).${hint}`,
     };
   }
+  if (route && route.rexHost !== null && localApp.label === null) {
+    return {
+      ok: false,
+      reason: "attach_failed",
+      message: `focused ${label} on ${agent.host}, but ${app} has no label on this machine's Rex server, so murmur cannot safely target it on ${route.rexHost}.`,
+    };
+  }
   // Remote select goes through the peer's Rex server, pinned with `-C` to THIS
-  // machine's app label so it can only move our own Rex.app. Without a label,
-  // never send an unpinned `-S` select.
-  const selectServer =
-    route && route.rexHost !== null && localApp.label !== null ? route.rexHost : null;
+  // machine's app label so it can only move our own Rex.app. If `-S <rex_host>`
+  // already failed on `focus_block` (falling back to ssh), do not hit the dead
+  // `-S` endpoint a second time.
+  const selectServer = route && focusedViaRexHost && localApp.label !== null ? route.rexHost : null;
+  if (route && selectServer === null) {
+    const why =
+      route.rexHost !== null
+        ? `focused ${label} on ${agent.host} over ssh, but \`rex -S ${route.rexHost}\` did not answer, so ${app} could not show its session; check \`rex hosts check\`.`
+        : `focused ${label} on ${agent.host}, but ${app} does not show that machine's Rex server; connect it in Rex.app (\`rex hosts\`).${hint}`;
+    return { ok: false, reason: "attach_failed", message: why };
+  }
   // On the local server, `-C` is also needed when another machine's Rex.app
   // shares it (`rex do` refuses an untargeted select as ambiguous).
   const selectClient =
@@ -514,9 +532,7 @@ function jumpToRex(store: Store, agent: PaneView, run: Runner, env: NodeJS.Proce
       : select.status === 1
         ? agent.local
           ? `focused ${label}, but ${app} could not show its session (it is gone, or the app is on another server).`
-          : selectServer !== null
-            ? `focused ${label} on ${agent.host}, but ${app} could not show its session (is Remote Control on in Rex.app, and is ${selectServer} connected in \`rex hosts\`?).`
-            : `focused ${label} on ${agent.host}, but ${app} does not show that machine's Rex server; connect it in Rex.app (\`rex hosts\`).${hint}`
+          : `focused ${label} on ${agent.host}, but ${app} could not show its session (is Remote Control on in Rex.app, and is ${selectServer} connected in \`rex hosts\`?).`
         : `focused ${label}, but could not show it in ${app} (rex do session.select failed).`;
   return { ok: false, reason: "attach_failed", message };
 }
@@ -628,24 +644,19 @@ function showRexWindow(
       );
   if (!session) return;
   const client = env.REX_CLIENT;
-  const select = (target: string | undefined) =>
-    run(
-      "rex",
-      rexArgv(null, [
-        ...(target ? ["-C", target] : []),
-        "do",
-        "session.select",
-        `session_id=${session}`,
-        `window_id=${windowId}`,
-      ]),
-    );
-  const shown = select(client);
-  // Another machine's Rex.app attached to this server makes an untargeted
-  // select ambiguous; retry at the one running here.
-  if (!succeeded(shown) && !client && shown.stderr?.includes("ambiguous")) {
-    const app = localRexApp(run, undefined);
-    if (app && app !== "ambiguous") select(app.id);
-  }
+  const localApp = localRexApp(run, client);
+  if (!localApp || localApp === "ambiguous") return;
+  const selectClient = client ?? (localApp.shared ? localApp.id : undefined);
+  run(
+    "rex",
+    rexArgv(null, [
+      ...(selectClient ? ["-C", selectClient] : []),
+      "do",
+      "session.select",
+      `session_id=${session}`,
+      `window_id=${windowId}`,
+    ]),
+  );
 }
 
 /**

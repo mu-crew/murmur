@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { peerForHost, resolveRexHost, rexArgv, rexHostLabels, shellQuote } from "./agents.js";
+import { parseRexHostLabels, peerForHost, resolveRexHost, rexArgv, shellQuote } from "./agents.js";
 import { endLinesWithReset, scan, sgrOnly } from "./ansi.js";
 import { SSH_OPTIONS } from "./channel.js";
 import { helperPath } from "./helper-path.js";
@@ -249,12 +249,34 @@ const tail = (out: string, lines: number) => out.split("\n").slice(-lines).join(
 const REX_HOSTS_TTL_MS = 10_000;
 let rexHostsCache: { labels: Set<string>; at: number } | null = null;
 
-function cachedRexHostLabels(): ReadonlySet<string> {
-  const now = Date.now();
-  if (rexHostsCache && now - rexHostsCache.at < REX_HOSTS_TTL_MS) return rexHostsCache.labels;
-  const labels = rexHostLabels();
-  rexHostsCache = { labels, at: now };
+function cachedRexHostLabelsSync(rexRun: RexGlanceRunner): ReadonlySet<string> {
+  if (rexRun === rexRunner) {
+    const now = Date.now();
+    if (rexHostsCache && now - rexHostsCache.at < REX_HOSTS_TTL_MS) return rexHostsCache.labels;
+  }
+  const stdout = firstAnswer([() => rexRun(rexArgv(null, ["hosts", "--json"]))]);
+  const labels = stdout === null ? new Set<string>() : parseRexHostLabels(stdout);
+  if (rexRun === rexRunner) rexHostsCache = { labels, at: Date.now() };
   return labels;
+}
+
+async function cachedRexHostLabelsAsync(
+  rexRun: RexGlanceRunnerAsync,
+): Promise<ReadonlySet<string>> {
+  if (rexRun === rexRunnerAsync) {
+    const now = Date.now();
+    if (rexHostsCache && now - rexHostsCache.at < REX_HOSTS_TTL_MS) return rexHostsCache.labels;
+  }
+  const stdout = await firstAnswerAsync([() => rexRun(rexArgv(null, ["hosts", "--json"]))]);
+  const labels = stdout === null ? new Set<string>() : parseRexHostLabels(stdout);
+  if (rexRun === rexRunnerAsync) rexHostsCache = { labels, at: Date.now() };
+  return labels;
+}
+
+function needsRexHostLookup(store: Store, agent: PaneView): boolean {
+  if (agent.local || agent.server.kind !== "rex") return false;
+  const resolved = peerForHost(store, agent.host_id);
+  return Boolean(resolved && resolved.peer.rex_host === null);
 }
 
 /**
@@ -352,8 +374,7 @@ export function glance(
         : tmux.capture(agent.pane, lines, agent.server);
     return local === null ? null : previewSafe(local);
   }
-  const rexHosts =
-    agent.server.kind === "rex" && rexRun === rexRunner ? cachedRexHostLabels() : undefined;
+  const rexHosts = needsRexHostLookup(store, agent) ? cachedRexHostLabelsSync(rexRun) : undefined;
   const remote = remoteGlance(store, agent, lines, rexHosts);
   if (!remote) return null;
   const { rex, ssh } = remote;
@@ -378,10 +399,9 @@ export async function glanceAsync(
   rexRun: RexGlanceRunnerAsync = rexRunnerAsync,
 ): Promise<string | null> {
   if (agent.local && agent.server.kind !== "rex") return glance(store, agent, lines);
-  const rexHosts =
-    !agent.local && agent.server.kind === "rex" && rexRun === rexRunnerAsync
-      ? cachedRexHostLabels()
-      : undefined;
+  const rexHosts = needsRexHostLookup(store, agent)
+    ? await cachedRexHostLabelsAsync(rexRun)
+    : undefined;
   const remote = agent.local
     ? { rex: rexCaptureArgs(agent, null), ssh: null }
     : remoteGlance(store, agent, lines, rexHosts);
