@@ -170,7 +170,7 @@ export type Runner = (
   file: string,
   args: string[],
   inherit?: boolean,
-) => { status: number | null; stdout: string; failed: boolean };
+) => { status: number | null; stdout: string; failed: boolean; stderr?: string };
 
 /**
  * Bounds the PROBE, and only the probe.
@@ -212,6 +212,9 @@ export function makeSpawnRunner(probeTimeoutMs: number = PROBE_TIMEOUT_MS): Runn
     return {
       status: result.status,
       stdout: result.stdout ?? "",
+      // Captured only when not inherited; a caller that reads it (Rex's
+      // "ambiguous" refusal) must treat its absence as nothing said.
+      stderr: result.stderr ?? "",
       // spawnSync reports a failure to start the child in `error` and leaves
       // status null. Collapsing both keeps the decision table below one question.
       failed: result.error !== undefined,
@@ -355,12 +358,29 @@ function raiseRexApp(run: Runner, env: NodeJS.ProcessEnv): void {
  * is off) and 3 when the named app client is not connected to that server; each
  * gets its own remediation.
  */
+/** This machine's Rex.app client: its ID, its label, and whether others share the server. */
+type LocalRexApp = { id: string; label: string | null; shared: boolean };
+
+/**
+ * Whether `pid` is a Rex.app process on THIS machine. A Rex.app on another
+ * machine reaches this server through ssh, so the pid its client reports is
+ * sshd's.
+ */
+function pidRunsRexApp(run: Runner, pid: unknown): boolean {
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return false;
+  const ps = run("ps", ["-p", String(pid), "-o", "command="]);
+  return succeeded(ps) && ps.stdout.includes("Rex.app/");
+}
+
 /**
  * This machine's Rex.app client on the local server (`rex client ls`),
  * honouring `$REX_CLIENT` (by label or ID). Null with no `rex`, no running
- * server, or only CLI clients.
+ * server, or only CLI clients. "ambiguous" when several app clients are
+ * connected (another machine's Rex.app attached over ssh) and none, or more
+ * than one, is a Rex.app running here: `rex do` without `-C` refuses that too.
+ * `shared` says an untargeted call would be ambiguous, so `-C` is needed.
  */
-function localRexApp(run: Runner, client: string | undefined): { label: string | null } | null {
+function localRexApp(run: Runner, client: string | undefined): LocalRexApp | "ambiguous" | null {
   const listed = run("rex", rexArgv(null, ["client", "ls", "--json"]));
   if (!succeeded(listed)) return null;
   let clients: unknown;
@@ -370,18 +390,36 @@ function localRexApp(run: Runner, client: string | undefined): { label: string |
     return null;
   }
   if (!Array.isArray(clients)) return null;
+  const apps: { id: string; label: string | null; pid: unknown }[] = [];
   for (const entry of clients) {
     if (!entry || typeof entry !== "object") continue;
-    const { client_id: id, info } = entry as {
+    const {
+      client_id: id,
+      info,
+      principal,
+    } = entry as {
       client_id?: unknown;
       info?: { kind?: unknown; label?: unknown };
+      principal?: { pid?: unknown };
     };
-    if (info?.kind !== "app") continue;
-    if (!client || info.label === client || (typeof id === "string" && id.endsWith(client))) {
-      return { label: typeof info.label === "string" && info.label ? info.label : null };
-    }
+    if (info?.kind !== "app" || typeof id !== "string") continue;
+    apps.push({
+      id,
+      label: typeof info.label === "string" && info.label ? info.label : null,
+      pid: principal?.pid,
+    });
   }
-  return null;
+  const shared = apps.length > 1;
+  const named = client
+    ? apps.filter((app) => app.label === client || app.id.endsWith(client))
+    : apps;
+  let chosen = named;
+  if (!client && named.length > 1) {
+    chosen = named.filter((app) => pidRunsRexApp(run, app.pid));
+    if (chosen.length !== 1) return "ambiguous";
+  }
+  const [app] = chosen;
+  return app ? { id: app.id, label: app.label, shared } : null;
 }
 
 function jumpToRex(store: Store, agent: PaneView, run: Runner, env: NodeJS.ProcessEnv): JumpResult {
@@ -400,6 +438,13 @@ function jumpToRex(store: Store, agent: PaneView, run: Runner, env: NodeJS.Proce
   // session) the jump cannot end anywhere, and focusing first would move the
   // owning machine's Rex for nothing.
   const localApp = localRexApp(run, client);
+  if (localApp === "ambiguous") {
+    return {
+      ok: false,
+      reason: "attach_failed",
+      message: `${label} is a Rex pane on ${agent.host}, but several Rex.app clients are connected to this machine's Rex server and none could be told apart as this machine's own. Set $REX_CLIENT to the label of the one to use.`,
+    };
+  }
   if (!localApp) {
     return {
       ok: false,
@@ -441,7 +486,12 @@ function jumpToRex(store: Store, agent: PaneView, run: Runner, env: NodeJS.Proce
   // never send an unpinned `-S` select.
   const selectServer =
     route && route.rexHost !== null && localApp.label !== null ? route.rexHost : null;
-  const selectClient = selectServer !== null ? localApp.label : client;
+  // On the local server, `-C` is also needed when another machine's Rex.app
+  // shares it (`rex do` refuses an untargeted select as ambiguous).
+  const selectClient =
+    selectServer !== null
+      ? localApp.label
+      : (client ?? (localApp.shared ? localApp.id : undefined));
   const select = run(
     "rex",
     rexArgv(selectServer, [
@@ -578,16 +628,24 @@ function showRexWindow(
       );
   if (!session) return;
   const client = env.REX_CLIENT;
-  run(
-    "rex",
-    rexArgv(null, [
-      ...(client ? ["-C", client] : []),
-      "do",
-      "session.select",
-      `session_id=${session}`,
-      `window_id=${windowId}`,
-    ]),
-  );
+  const select = (target: string | undefined) =>
+    run(
+      "rex",
+      rexArgv(null, [
+        ...(target ? ["-C", target] : []),
+        "do",
+        "session.select",
+        `session_id=${session}`,
+        `window_id=${windowId}`,
+      ]),
+    );
+  const shown = select(client);
+  // Another machine's Rex.app attached to this server makes an untargeted
+  // select ambiguous; retry at the one running here.
+  if (!succeeded(shown) && !client && shown.stderr?.includes("ambiguous")) {
+    const app = localRexApp(run, undefined);
+    if (app && app !== "ambiguous") select(app.id);
+  }
 }
 
 /**

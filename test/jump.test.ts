@@ -2027,6 +2027,116 @@ test("without a Rex.app here a Rex jump fails before touching the owning machine
   }
 });
 
+/**
+ * Two Rex.app clients on this machine's server: the one running here (pid 111,
+ * label "mac") and another machine's attached over ssh (pid 222, "other").
+ * `ps` says which process is a Rex.app; `localPid` picks the local one (or
+ * none, to make them indistinguishable).
+ */
+function twoApps(localPid: number | null) {
+  const clients = JSON.stringify({
+    clients: [
+      {
+        client_id: "client:01other",
+        info: { kind: "app", label: "other" },
+        principal: { pid: 222 },
+      },
+      { client_id: "client:01mac", info: { kind: "app", label: "mac" }, principal: { pid: 111 } },
+    ],
+  });
+  return (file: string, args: string[]): ReturnType<Runner> => {
+    if (file === "ps") {
+      return ok(
+        args[1] === String(localPid)
+          ? "/Applications/Rex.app/Contents/MacOS/Rex"
+          : "sshd-session: martin",
+      );
+    }
+    return file === "rex" && args.includes("client") ? ok(clients) : ok();
+  };
+}
+
+const rexCalls = (calls: Call[]) => calls.filter(([file]) => file === "rex");
+
+test("with two Rex.app clients a local Rex jump selects at the one running here", () => {
+  const { calls, run } = recorder(twoApps(111));
+  expect(
+    jumpToAgent(store, rexView({ host_id: "LOCAL", local: true }), fakeMux(), run, {}),
+  ).toEqual({ ok: true });
+  expect(rexCalls(calls)).toEqual([
+    ["rex", ["--autostart=false", ...FOCUS]],
+    ["rex", ["--autostart=false", "-C", "client:01mac", ...SELECT]],
+  ]);
+});
+
+test("with two Rex.app clients a remote Rex jump pins -S select to the local app's label", () => {
+  peer("p", "remote-host");
+  store.setPeerRexHost("p", "me@p");
+  const { calls, run } = recorder(twoApps(111));
+  expect(jumpToAgent(store, rexView(), fakeMux(), run, {})).toEqual({ ok: true });
+  expect(rexCalls(calls)).toEqual([
+    ["rex", ["-S", "me@p", "--autostart=false", ...FOCUS]],
+    ["rex", ["-S", "me@p", "--autostart=false", "-C", "mac", ...SELECT]],
+  ]);
+});
+
+test("with two Rex.app clients and none running here a Rex jump stops before focusing anything", () => {
+  peer("p", "remote-host");
+  store.setPeerRexHost("p", "me@p");
+  const { calls, run } = recorder(twoApps(null));
+  const result = jumpToAgent(store, rexView(), fakeMux(), run, {});
+  expect(result).toMatchObject({ ok: false, reason: "attach_failed" });
+  expect(result.ok ? "" : result.message).toMatch(/several Rex\.app clients.*\$REX_CLIENT/);
+  expect(rexCalls(calls)).toEqual([]);
+});
+
+test("with two Rex.app clients, $REX_CLIENT picks one without asking ps", () => {
+  const { calls, run } = recorder(twoApps(null));
+  expect(
+    jumpToAgent(store, rexView({ host_id: "LOCAL", local: true }), fakeMux(), run, {
+      REX_CLIENT: "other",
+    }),
+  ).toEqual({ ok: true });
+  expect(calls.some(([file]) => file === "ps")).toBe(false);
+  expect(rexCalls(calls).at(-1)).toEqual(["rex", ["--autostart=false", "-C", "other", ...SELECT]]);
+});
+
+test("in a Rex pane the shown tab retries at the local app when select is ambiguous", () => {
+  const apps = twoApps(111);
+  const calls: Call[] = [];
+  jumpToAgent(
+    store,
+    localView({ agent_name: "worker-1" }),
+    fakeMux({ livePanes: () => new Set([asPaneId("%9")]) }),
+    (file, args) => {
+      calls.push([file, args]);
+      if (args.includes("window")) return ok('{"window_id":"window:new"}');
+      if (args.includes("session.select") && !args.includes("-C")) {
+        return {
+          status: 1,
+          stdout: "",
+          failed: false,
+          stderr: "Error: client target default is ambiguous: multiple app clients are connected",
+        };
+      }
+      return apps(file, args);
+    },
+    { TERM_PROGRAM: "rex", REX_SESSION: "session:abc" },
+  );
+  expect(rexCalls(calls).at(-1)).toEqual([
+    "rex",
+    [
+      "--autostart=false",
+      "-C",
+      "client:01mac",
+      "do",
+      "session.select",
+      "session_id=session:abc",
+      "window_id=window:new",
+    ],
+  ]);
+});
+
 test("with $REX_CLIENT set, only that app client counts", () => {
   const { calls, run } = recorder();
   const result = jumpToAgent(store, rexView({ local: true }), fakeMux(), run, {
