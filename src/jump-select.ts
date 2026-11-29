@@ -25,7 +25,7 @@ export type JumpDeps = {
  * The post-selection half of a picker: resolve an opaque `jump_target` against
  * a FRESH read, confirm a possible hardware tap, and jump.
  *
- * Behind `murmur jump`, which an external picker (tsesh) calls after a
+ * Behind `murmur jump`, which an external picker (muster) calls after a
  * selection. Failures are a single stderr line and exit code 1: under `display-popup -E` the popup closes on exit, so the caller is
  * expected to relay that line (e.g. `tmux display-message`).
  *

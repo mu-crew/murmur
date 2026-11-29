@@ -37,7 +37,7 @@ export function clearPane(raw: string, server: TmuxServer): number {
 
 /**
  * Dismiss the crash a `status --json` `jump_target` names: the address a
- * consumer such as tsesh already holds, Rex included. Only this host's crashes:
+ * consumer such as muster already holds, Rex included. Only this host's crashes:
  * a peer's pane id means nothing here, so another host's token clears nothing.
  */
 export function clearTarget(token: string, identity: NodeIdentity | null = loadIdentity()): number {

@@ -3,6 +3,10 @@
 Notable changes per release. Written for someone deciding whether to upgrade,
 so it says what changed for a user rather than listing every commit.
 
+## Unreleased
+
+- Hints and messages name `muster`, the picker formerly called tsesh (see the muster 3.0.0 release).
+
 ## 3.2.0
 
 - **Rex jump to a remote host now shows the session.** `session.select` went to the local server, which does not hold a peer's sessions, so the jump focused the block on the peer and then failed with "does not show that machine's Rex server". It is now sent through `rex -S <rex_host>`, pinned with `-C` to this machine's own Rex.app so it never steers another machine's screen.

@@ -6,7 +6,7 @@ murmur is two layers. Underneath is a small state protocol: each machine
 reads what its own agents report to its multiplexer (OSC 7501, kept by vtmux or
 Rex), and peers pull each other's complete snapshots over ssh. On top are tmux HUDs that read the merged list: a status
 bar segment, a dashboard, and a side panel. The fzf picker lives in
-tsesh's agents view (`PREFIX a`), which
+muster's agents view (`PREFIX a`), which
 reads `murmur status --json` and jumps with `murmur jump`.
 
 ![murmur dash — cards on the left, pane glance on the right](docs/dash.png)
@@ -76,7 +76,7 @@ from and what each tool owns.
 | Across machines | Yes; peers exchange state snapshots over ssh | One host at a time; attach remotely with `herdr --remote` | One host | One orchestrator; remote agents run over ssh commands |
 | Git worktrees | No | Yes (`herdr worktree`) | Yes, its core feature | Per-agent VCS workspaces |
 | Places work | No | Agents drive panes through its CLI and socket API | Delegates tasks to worktree agents | Yes; typed task DAG with claims |
-| Agent HUD | Status segment, dashboard, side panel (picker via tsesh) | Built-in agent sidebar | Dashboard, sidebar, window-name status | Crew and task dashboard |
+| Agent HUD | Status segment, dashboard, side panel (picker via muster) | Built-in agent sidebar | Dashboard, sidebar, window-name status | Crew and task dashboard |
 
 They combine. murmur sees any agent that reports OSC 7501 in a vtmux pane or a
 Rex block (pi, Claude Code, Codex natively), including the panes workmux
@@ -142,7 +142,7 @@ line. Jumps on the default server behave as before. Known limits:
 - Activity on another tmux client during the jump can change where it lands.
 
 To avoid these, start peer connections through murmur (`PREFIX a`, which opens
-tsesh's agents view, or `murmur jump`) rather than by hand, and keep the default jump template.
+muster's agents view, or `murmur jump`) rather than by hand, and keep the default jump template.
 
 `PREFIX G` toggles the dash from anywhere. It switches to the running dash, or
 opens one in a `murmur-dash` session. Pressed in the dash, it takes you back to
@@ -155,7 +155,7 @@ client comes back on its own. See
 ```bash
 murmur peer add devbox
 murmur doctor            # is peering mutual? is vtmux keeping OSC 7501?
-# PREFIX a is tsesh's agents view (tsesh >= 1.0.0); murmur no longer binds a picker
+# PREFIX a is muster's agents view (muster >= 1.0.0); murmur no longer binds a picker
 bind -N "toggle murmur dash" G run-shell -b "murmur dash --goto"
 bind -N "agent side panel" C-m run-shell "murmur sidepanel"
 ```

@@ -119,7 +119,7 @@ attention-sorted list. No daemon, no listening socket, no master node.
 
 Three paint surfaces share that list: `status` (counts), `dash` (cards + pane
 glance), and `sidepanel` (a compact list in the current tmux window). An
-external picker, such as tsesh's agents view, reads `status --json` and hands
+external picker, such as muster's agents view, reads `status --json` and hands
 the selection to `murmur jump`. Jump is the same whether you left from the
 dash, the side panel, or `murmur jump`.
 Dash can also send a buffered prompt to the selected pane without leaving the
@@ -265,7 +265,7 @@ since tty and second recur; a wrapper session is reused, retargeted or killed
 only when its route stamp matches. `src/routing.ts` holds these checks.
 
 Workaround: start peer connections through murmur (`PREFIX a`, which opens
-tsesh's agents view, or `murmur jump`) and keep the default jump template.
+muster's agents view, or `murmur jump`) and keep the default jump template.
 
 The brands (`src/ids.ts`) are phantom types on `string`, so they cost nothing at
 runtime and are applied at the edges: `asPaneId` and friends are called where a

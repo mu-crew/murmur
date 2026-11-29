@@ -98,7 +98,7 @@ hook bridge that writes the sequence to the pane's tty.
 A `crashed` row murmur recorded stays until you dismiss it, in the dash or with
 `murmur clear --pane %N` (`-L <name>` / `-S <path>` for another tmux server,
 `--rex` for a Rex block), or `murmur clear --target <jump_target>` with the
-token `status --json` gives each pane (this host's panes only; tsesh's
+token `status --json` gives each pane (this host's panes only; muster's
 `ctrl-x` on a crashed agent uses it). Everything else on a pane is its program's, and goes
 when the program says so.
 
@@ -210,7 +210,7 @@ Asleep or powered-off nodes are normal. `status`, `dash`, and
 `sidepanel` stay silent about that. `murmur peer list` has LAST SEEN; `murmur collect` (run on purpose)
 prints one line per peer it could not reach.
 
-murmur has no picker of its own. tsesh >= 1.0.0 binds one to `PREFIX a`: its
+murmur has no picker of its own. muster >= 1.0.0 binds one to `PREFIX a`: its
 agents view lists `murmur status --json --cached` and hands the selected
 pane's `jump_target` to `murmur jump`. Any other picker can do the same:
 
