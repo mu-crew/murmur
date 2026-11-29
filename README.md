@@ -84,16 +84,18 @@ creates and the agents mu spawns; mu marks its agents as crew with `@mu_agent`.
 
 ## Install
 
-Needs [vtmux](https://github.com/martintrojer/vtmux) **>= 3.8-rc3** (or Rex),
-`fzf`, and Node 22.14+. Multi-machine: ssh access, murmur on each node.
+Needs [vtmux](https://github.com/martintrojer/vtmux) **>= 3.8-rc3** (or Rex)
+and Node 22.14+. `fzf` is needed for the picker (muster, below) and for the
+confirmation shown before a jump that may need a hardware-token tap.
+Multi-machine: ssh access, murmur on each node.
 
-**Vanilla tmux 3.8:** stock tmux drops OSC 7501 and OSC 7577, so murmur 3.0
+**Vanilla tmux 3.8:** stock tmux drops OSC 7501 and OSC 7577, so murmur 3.x
 sees no live state on local panes. It still lists `@mu_agent`-tagged crew panes,
 untagged panes mu placed (read from the root process environment) and a
 foreground `pi`, `claude` or `codex`, all as `idle` (`crashed` on a retained
 nonzero exit). Remote peers
 running vtmux or Rex still appear, and jumping works to remote tmux/vtmux panes
-(remote Rex panes too, with `murmur peer add|set --rex-host <label>`). If you stay on stock tmux, use murmur 2.x,
+(remote Rex panes too, through `rex -S <rex_host>`, auto-resolved from `rex hosts` or set with `murmur peer add|set --rex-host <label>`). If you stay on stock tmux, use murmur 2.x,
 which is maintained on the `release/2.x` branch (`npm i -g @mu-crew/murmur@2`).
 It is the clean way out.
 
@@ -112,7 +114,8 @@ npm install -g @mu-crew/murmur
 murmur init                      # this node's identity
 ```
 
-and in `.tmux.conf` (both options are required; vtmux >= 3.8-rc3):
+and in `.tmux.conf` (vtmux >= 3.8-rc3; `vtmux-program-status` is required,
+`vtmux-program-resume` is recommended and fills `resume_command`):
 
 ```tmux
 set -s vtmux-program-status on
@@ -124,11 +127,19 @@ their own state over OSC 7501, and vtmux clears `done` and `error` when you
 focus the pane. Upgrading from 2.x? See
 [docs/setup.md](docs/setup.md#coming-from-murmur-2x).
 
+The `PREFIX a` picker is [muster](https://github.com/mu-crew/muster), a separate
+tool (`npm i -g @mu-crew/muster`, plus the TPM plugin `mu-crew/muster`, which
+only binds keys). `murmur pick` is gone.
+
 A server plus pane id is the address (a tmux server and pane id, or a Rex block
 id); without one there is nothing to jump to. Remote tmux agents need vtmux on
 the remote too — the jump uses `ssh -t <host> env LC_CTYPE=C.UTF-8 tmux attach`
 unless you override it. Remote Rex agents are reached through `rex -S
-<rex_host>` (`murmur peer set <name> --rex-host <label>`), falling back to ssh.
+<rex_host>`, falling back to ssh. The `rex_host` is found for you in `rex hosts`
+(the entry named like the peer or its target); `murmur peer set <name>
+--rex-host <label>` overrides it. Jumping to a Rex pane shows its session in the
+Rex.app running on this machine, and stops with a message when there is none;
+see [setup](docs/setup.md#rex).
 
 Jumps to agents on a named tmux server (`tmux -L` / `-S`) on a peer are addressed
 by host, tmux server and pane (the `jump_target`), and a failure prints one
@@ -155,7 +166,7 @@ client comes back on its own. See
 ```bash
 murmur peer add devbox
 murmur doctor            # is peering mutual? is vtmux keeping OSC 7501?
-# PREFIX a is muster's agents view (muster >= 1.0.0); murmur no longer binds a picker
+# PREFIX a is muster's agents view (muster, formerly tsesh >= 1.0.0); murmur binds no picker
 bind -N "toggle murmur dash" G run-shell -b "murmur dash --goto"
 bind -N "agent side panel" C-m run-shell "murmur sidepanel"
 ```

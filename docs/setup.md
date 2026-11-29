@@ -24,16 +24,18 @@ On every node that runs agents:
 murmur init                      # this node's identity; nothing else to install
 ```
 
-and in `.tmux.conf` (vtmux >= 3.8-rc3; both options are required):
+and in `.tmux.conf` (vtmux >= 3.8-rc3; the first option is required, the second
+is recommended):
 
 ```tmux
 set -s vtmux-program-status on   # keep OSC 7501 records: murmur's only state source
 set -s vtmux-program-resume on   # keep OSC 7577 records: resume_command in status --json
 ```
 
-`murmur doctor` checks both on every local tmux server, and says when a server
-is stock tmux. No harness hook, pi extension or focus hook is installed:
-harnesses report themselves.
+`murmur doctor` checks both on every local tmux server (status off is a
+problem, resume off an observation), and says when a server is stock tmux.
+No harness hook, pi extension or focus hook is installed: harnesses report
+themselves.
 
 The store lives in `~/.local/state/murmur3` (`$XDG_STATE_HOME/murmur3` when that
 is set; `MURMUR_STATE_DIR` moves it). It holds no agent state, only what the
@@ -210,9 +212,10 @@ Asleep or powered-off nodes are normal. `status`, `dash`, and
 `sidepanel` stay silent about that. `murmur peer list` has LAST SEEN; `murmur collect` (run on purpose)
 prints one line per peer it could not reach.
 
-murmur has no picker of its own. muster >= 1.0.0 binds one to `PREFIX a`: its
-agents view lists `murmur status --json --cached` and hands the selected
-pane's `jump_target` to `murmur jump`. Any other picker can do the same:
+murmur has no picker of its own (`murmur pick` is gone). muster (formerly tsesh
+>= 1.0.0) binds one to `PREFIX a`: its agents view lists
+`murmur status --json --cached` and hands the selected pane's `jump_target` to
+`murmur jump`. Any other picker can do the same:
 
 ```sh
 murmur status --json --cached | jq -r '.panes[] | select(.visible) | .jump_target'
@@ -284,9 +287,28 @@ reports its role as the OSC 7501 `mu/role` record instead (`idle`, `title`
 `orchestrator`, `worker` or `delegate`), so a Rex orchestrator that dies mid-work is
 reported as on tmux. One whose mu predates the record has no role and is not.
 
-Remote Rex servers: `murmur peer add|set --rex-host <label>` tells murmur which
-Rex server (`rex -S <label>`) owns a peer's panes, so jump, prompt, stop and
-glance work on remote Rex panes as on local ones.
+Remote Rex servers: murmur needs to know which Rex server (`rex -S <label>`)
+owns a peer's panes, so jump, prompt, stop and glance work on remote Rex panes
+as on local ones. It finds the `rex_host` itself: a peer without `--rex-host`
+uses the entry in this machine's `rex hosts --json` named like the peer or its
+target. `murmur peer add|set <name> --rex-host <label>` overrides that (`""`
+clears it). `murmur peer list` shows the result in a `REX` column (`bubba`, or
+`bubba (auto)` when matched from `rex hosts`), and `--json` adds
+`rex_host_source` (`set` or `auto`). With no `rex_host`, focus, prompt, stop and
+glance fall back to the peer's ssh, but a jump cannot show the session in
+Rex.app and says to set one.
+
+Jumping to a Rex pane (local or remote) shows its session only in the Rex.app
+running **on this machine**: the app client's process must be `Rex.app`, not
+`sshd` (another machine's Rex.app attached over ssh never counts). With several
+Rex.app instances running here, set `$REX_CLIENT` to the label of the one to
+use (an explicit `$REX_CLIENT` skips the this-machine check, and that client
+must be connected). A
+remote session is selected through `rex -S <rex_host>`, pinned with `-C` to
+this machine's app, so a jump never steers another machine's screen. On a
+machine with no Rex.app connected (Linux, an ssh session), the jump stops with
+a message before moving any focus. Rex.app needs **Remote Control** enabled
+(Settings > General) for the `rex do` actions a jump uses.
 
 ### rex-feed: why it exists, and when you need it
 
@@ -337,8 +359,9 @@ agent (`linuxpc · dotfiles` for a remote one): `tmux attach -t <pane>` for a
 local agent, the peer's jump command for a remote one. The dash, or whatever
 called `murmur jump`, stays where it was. Closing the tab, or detaching, ends
 the attach. Jumping to a Rex agent, local or remote, opens no tab: it focuses
-the block (`session.focus_block`) and selects its session in Rex.app
-(`session.select`).
+the block (`session.focus_block`) and selects its session in this machine's
+Rex.app (`session.select`; see the rules above). Under a tmux popup or a Rex
+floating layer, `murmur dash --popup` exits after a successful jump.
 
 That tab shows no program status of its own: the agent runs inside tmux, which
 keeps the record rather than pass it to the outer terminal. Keep `rex-feed`

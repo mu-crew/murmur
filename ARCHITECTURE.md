@@ -242,7 +242,12 @@ The remote jump to a tmux agent inherits the tmux requirement, since it is
 `ssh -t <host> tmux attach`. tmux must be running on the far side, which is why
 a dead remote tmux server gets its own diagnosis rather than being reported as
 an unreachable host. A remote Rex agent is reached through `rex -S <rex_host>`
-(set with `murmur peer set --rex-host`), falling back to the peer's warm ssh.
+(set with `murmur peer set --rex-host`, else matched by peer name or target in
+this node's `rex hosts`; the viewer's choice, since the wire carries only
+`{ kind: "rex" }`), falling back to the peer's warm ssh. Showing the session
+(`session.select`) is a client action and happens only in the Rex.app running
+on this machine, pinned with `-C` (or `$REX_CLIENT`), never in another
+machine's.
 
 **Named-server jump guarantees and limits.** For an agent on a named tmux server
 (`-L` / `-S`) on a peer, the jump is addressed by host, tmux server and pane, and
@@ -374,7 +379,8 @@ remember for murmur:
 - `alerted` — which [alert](#alerting) events have fired.
 - `peers` — the peer cache: one validated snapshot per peer, plus the two
   clocks (`snapshot_at`, the peer's; `fetched_at`, ours) and the optional
-  `rex_host` label of the peer's Rex server.
+  `rex_host` label of the peer's Rex server (only an explicit `--rex-host`
+  is stored; an auto-matched one is resolved at read time).
 - `pane_process` — a cache of a pane's root process (argv, mu identity
   environment), read once per pane process.
 - `compat` — the oldest schema that can use this file.
