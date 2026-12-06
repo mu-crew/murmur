@@ -1,6 +1,7 @@
 node_modules/
 dist/
 *.tsbuildinfo
+.direnv/
 
 # Editor and tool scratch files (reflow buffers, temp drafts).
 .m-*

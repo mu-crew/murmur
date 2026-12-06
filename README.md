@@ -110,7 +110,7 @@ multiplexer.
 On every node that runs agents:
 
 ```bash
-npm install -g @mu-crew/murmur
+npm install -g @mu-crew/murmur   # or: nix profile add github:mu-crew/murmur (also exposes overlays.default)
 murmur init                      # this node's identity
 ```
 
