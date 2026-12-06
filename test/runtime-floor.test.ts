@@ -27,5 +27,4 @@ describe("Node runtime floor", () => {
     expect(read("README.md")).toContain(`Node ${major}`);
     expect(read("tsup.config.ts")).not.toMatch(new RegExp(`node(?!${major})\\d+"`));
   });
-
 });
