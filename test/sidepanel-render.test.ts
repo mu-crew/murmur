@@ -354,9 +354,7 @@ test("the harness tag shows in both layouts; null harness has none", () => {
   const claude = pane({ harness: "claude", message: "opus-4" });
   expect(renderFrame(view([claude]))).toContain("running · claude · here");
   expect(renderFrame(view([claude]), true)).toContain("claude");
-  expect(renderFrame(view([pane({ harness: "cursor-agent" })]))).toContain(
-    "running · cursor · here",
-  );
+  expect(renderFrame(view([pane({ harness: "grok" })]))).toContain("running · grok · here");
   const none = renderFrame(view([pane({ harness: null })]));
   expect(none).toContain("running · here · tmux · 2m");
   expect(renderFrame(view([pane({ harness: "codex", message: "gpt-5" })]), true)).toContain(

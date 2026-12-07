@@ -99,7 +99,7 @@ test("a dash card carries a dim harness tag and the pi card is otherwise unchang
   expect(squash(tagged.replace(/ pi\b/, ""))).toBe(squash(plain));
 });
 
-test("claude and codex are tagged with their report, cursor-agent is tagged cursor", () => {
+test("claude, codex and grok are tagged with their report", () => {
   const claude = dashFrame([{ ...pane, harness: "claude", message: "editing view.ts" }], 80);
   expect(claude).toContain(" claude");
   expect(claude).toContain("editing view.ts");
@@ -107,12 +107,12 @@ test("claude and codex are tagged with their report, cursor-agent is tagged curs
   expect(codex).toContain(" codex");
   expect(codex).toContain("gpt-5");
   expect(codex).not.toContain("·  ");
-  expect(dashFrame([{ ...pane, harness: "cursor-agent" }], 80)).toContain(" cursor");
+  expect(dashFrame([{ ...pane, harness: "grok" }], 80)).toContain(" grok");
 });
 
 test("a null harness has no tag", () => {
   const frame = dashFrame([{ ...pane, harness: null, message: "m" }], 80);
-  for (const name of ["claude", "codex", "cursor", "muse"]) expect(frame).not.toContain(name);
+  for (const name of ["claude", "codex", "grok", "muse"]) expect(frame).not.toContain(name);
 });
 
 test("a mu remote worker's card names the host it runs on, via here", () => {

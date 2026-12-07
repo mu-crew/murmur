@@ -100,8 +100,8 @@ which is maintained on the `release/2.x` branch (`npm i -g @mu-crew/murmur@2`).
 It is the clean way out.
 
 **Why vtmux.** OSC 7501 (program status) and OSC 7577 (program resume) are open
-terminal protocols that vtmux and Rex implement and pi, Claude Code and Codex
-speak natively (Cursor is bridged in about 100 lines). Using them deleted
+terminal protocols that vtmux and Rex implement and pi, Claude Code, Codex and
+Grok speak natively. Using them deleted
 about 20,000 lines of harness hooks, inboxes, process-chain walking, pi
 extensions and per-pane, window and session tmux option publishing, and made
 window, pane and session decorations instant, with focus clearing done by the

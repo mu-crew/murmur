@@ -178,7 +178,7 @@ function reportedSummary(agent: PaneView): string {
 /** A short tag for which harness runs the agent; empty when unknown. */
 export function harnessTag(agent: Pick<PaneView, "harness">): string {
   if (agent.harness === null) return "";
-  return agent.harness === "cursor-agent" ? "cursor" : agent.harness;
+  return agent.harness;
 }
 
 /** Which multiplexer owns this pane: `"rex"` or `"tmux"`. */

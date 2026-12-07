@@ -94,8 +94,9 @@ count only; it never makes the pane `waiting`. A pane without
 `@mu_agent` is yours.
 
 Harnesses that speak OSC 7501 natively need nothing: pi (>= 1.1.0), Claude Code
-(>= 2.1.295) and Codex (>= 0.164.0). Cursor CLI and Muse Code need a small
-hook bridge that writes the sequence to the pane's tty.
+(>= 2.1.295), Codex (>= 0.164.0) and Grok (set `[ui.notifications]
+program_status = "on"` in `~/.grok/config.toml` for remote/plain tmux). Muse
+Code needs a small hook bridge that writes the sequence to the pane's tty.
 
 A `crashed` row murmur recorded stays until you dismiss it, in the dash or with
 `murmur clear --pane %N` (`-L <name>` / `-S <path>` for another tmux server,
