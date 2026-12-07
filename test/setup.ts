@@ -56,7 +56,7 @@ const CLEARED = [
  * Redirected, not deleted: every variable that has a DANGEROUS default.
  *
  * This is the part a plain delete gets wrong. `stateDir()` falls back to
- * `$XDG_STATE_HOME/murmur3`, else `~/.local/state/murmur3` -- the developer's
+ * `$XDG_STATE_HOME/murmur`, else `~/.local/state/murmur` -- the developer's
  * real database -- so unsetting MURMUR_STATE_DIR aims the suite at
  * PRODUCTION, and the two states are indistinguishable from inside a test.
  *

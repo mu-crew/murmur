@@ -7,10 +7,10 @@ import { isAbsolute, join } from "node:path";
  * separate directories and run side by side. A change that breaks on-disk compatibility with the
  * released version takes the next name; an additive one stays here.
  */
-export const STATE_DIR_NAME = "murmur3";
+export const STATE_DIR_NAME = "murmur";
 
-/** What 2.x murmur called it. Read once, by the first-run migration, never written. */
-export const LEGACY_STATE_DIR_NAME = "murmur2";
+/** What 3.x murmur called it before unifying to `murmur`. Read once, by the first-run migration, never written. */
+export const LEGACY_STATE_DIR_NAME = "murmur3";
 
 /**
  * `$XDG_STATE_HOME`, or undefined when it is unset, empty or relative. The XDG

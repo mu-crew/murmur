@@ -11,7 +11,7 @@ import { openStore } from "../src/store.js";
 import { builtArtifact } from "./helpers/built.js";
 
 /**
- * The move to `murmur3` and the first-run migration from a 2.x directory.
+ * The move to `murmur` and the first-run migration from a 2.x directory.
  *
  * 2.x reads schema 12 and refuses 3.0's store, so 3.x keeps its own directory.
  * Its first run copies the host's identity and the old store's peers and never
@@ -88,13 +88,13 @@ function fingerprint(dir: string): Record<string, string> {
   return out;
 }
 
-test("the state lives in murmur3, and the 2.x directory is murmur2", () => {
-  expect(stateDir()).toBe(join(home, ".local", "state", "murmur3"));
-  expect(legacyStateDir()).toBe(join(home, ".local", "state", "murmur2"));
+test("the state lives in murmur, and the 2.x directory is murmur3", () => {
+  expect(stateDir()).toBe(join(home, ".local", "state", "murmur"));
+  expect(legacyStateDir()).toBe(join(home, ".local", "state", "murmur3"));
 
   const env = { XDG_STATE_HOME: "/xdg" };
-  expect(stateDir(env, "/home/u")).toBe("/xdg/murmur3");
-  expect(legacyStateDir(env, "/home/u")).toBe("/xdg/murmur2");
+  expect(stateDir(env, "/home/u")).toBe("/xdg/murmur");
+  expect(legacyStateDir(env, "/home/u")).toBe("/xdg/murmur3");
 
   // An explicit directory moves everything and migrates nothing into it.
   const pinned = { MURMUR_STATE_DIR: "/pinned", XDG_STATE_HOME: "/xdg" };
@@ -107,14 +107,14 @@ test("an empty or relative XDG_STATE_HOME and an empty MURMUR_STATE_DIR count as
   // honoured, it would put the store under whatever directory murmur ran in.
   for (const XDG_STATE_HOME of ["", "state", "./xdg"]) {
     const env = { XDG_STATE_HOME };
-    expect(stateDir(env, "/home/u")).toBe("/home/u/.local/state/murmur3");
-    expect(legacyStateDir(env, "/home/u")).toBe("/home/u/.local/state/murmur2");
+    expect(stateDir(env, "/home/u")).toBe("/home/u/.local/state/murmur");
+    expect(legacyStateDir(env, "/home/u")).toBe("/home/u/.local/state/murmur3");
   }
   // `MURMUR_STATE_DIR=` is not a directory named "": it moves nothing, and the
   // first-run migration still runs.
   const empty = { MURMUR_STATE_DIR: "", XDG_STATE_HOME: "/xdg" };
-  expect(stateDir(empty, "/home/u")).toBe("/xdg/murmur3");
-  expect(legacyStateDir(empty, "/home/u")).toBe("/xdg/murmur2");
+  expect(stateDir(empty, "/home/u")).toBe("/xdg/murmur");
+  expect(legacyStateDir(empty, "/home/u")).toBe("/xdg/murmur3");
   // The config directory follows the same rules.
   expect(configDir({ XDG_CONFIG_HOME: "conf", MURMUR_CONFIG_DIR: "" }, "/home/u")).toBe(
     "/home/u/.config/murmur",
@@ -122,7 +122,7 @@ test("an empty or relative XDG_STATE_HOME and an empty MURMUR_STATE_DIR count as
 });
 
 test("the first run copies the identity and the peers, and never writes the old directory", () => {
-  const old = join(home, ".local", "state", "murmur2");
+  const old = join(home, ".local", "state", "murmur3");
   legacyDir(old);
   const before = fingerprint(old);
   expect(Object.keys(before)).toEqual(["identity.json", "state.db", "state.db-wal"]);
@@ -141,14 +141,14 @@ test("the first run copies the identity and the peers, and never writes the old 
     store.close();
   }
 
-  const fresh = join(home, ".local", "state", "murmur3");
+  const fresh = join(home, ".local", "state", "murmur");
   expect(JSON.parse(readFileSync(join(fresh, "identity.json"), "utf8"))).toEqual(IDENTITY);
   // Byte for byte, and no `-shm` or anything else left behind.
   expect(fingerprint(old)).toEqual(before);
 });
 
-test("a second run migrates nothing again: a peer removed in murmur3 stays removed", () => {
-  legacyDir(join(home, ".local", "state", "murmur2"));
+test("a second run migrates nothing again: a peer removed in murmur stays removed", () => {
+  legacyDir(join(home, ".local", "state", "murmur3"));
   const first = openStore();
   try {
     expect(first.removePeer("devbox")).toBe(true);
@@ -166,17 +166,17 @@ test("a second run migrates nothing again: a peer removed in murmur3 stays remov
 test("the old directory follows XDG_STATE_HOME, as a 2.x murmur's did", () => {
   const xdg = join(home, "xdg");
   process.env.XDG_STATE_HOME = xdg;
-  legacyDir(join(xdg, "murmur2"));
+  legacyDir(join(xdg, "murmur3"));
   expect(loadIdentity()).toEqual(IDENTITY);
-  expect(readdirSync(join(xdg, "murmur3"))).toContain("identity.json");
+  expect(readdirSync(join(xdg, "murmur"))).toContain("identity.json");
 });
 
 test("an empty store left by a first open that died before its schema still migrates", () => {
   // The file appears before the schema commits. A first open killed in that
   // window leaves `state.db` at user_version 0 with no tables; the next open
   // must still treat the store as new and bring the 2.x peers.
-  legacyDir(join(home, ".local", "state", "murmur2"));
-  const fresh = join(home, ".local", "state", "murmur3");
+  legacyDir(join(home, ".local", "state", "murmur3"));
+  const fresh = join(home, ".local", "state", "murmur");
   mkdirSync(fresh, { recursive: true });
   new Database(join(fresh, "state.db")).close();
   const store = openStore();
@@ -189,7 +189,7 @@ test("an empty store left by a first open that died before its schema still migr
 });
 
 test("a store from a schema this build cannot read gives no peers, and is left alone", () => {
-  const old = join(home, ".local", "state", "murmur2");
+  const old = join(home, ".local", "state", "murmur3");
   legacyDir(old, 99);
   const before = fingerprint(old);
   const store = openStore();
@@ -202,7 +202,7 @@ test("a store from a schema this build cannot read gives no peers, and is left a
 });
 
 test("an explicit MURMUR_STATE_DIR migrates nothing", () => {
-  legacyDir(join(home, ".local", "state", "murmur2"));
+  legacyDir(join(home, ".local", "state", "murmur3"));
   process.env.MURMUR_STATE_DIR = join(home, "pinned");
   expect(loadIdentity()).toBeNull();
   const store = openStore();
@@ -216,7 +216,7 @@ test("an explicit MURMUR_STATE_DIR migrates nothing", () => {
 test("the built CLI migrates on its first command, from the default directories", () => {
   // The whole wiring, in a child whose HOME is a temp dir and which has no
   // MURMUR_STATE_DIR: the defaults are what is under test.
-  const old = join(home, ".local", "state", "murmur2");
+  const old = join(home, ".local", "state", "murmur3");
   legacyDir(old);
   const before = fingerprint(old);
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home };
@@ -234,7 +234,7 @@ test("the built CLI migrates on its first command, from the default directories"
     },
   );
   expect(out).toBe("Removed devbox\n");
-  const fresh = join(home, ".local", "state", "murmur3");
+  const fresh = join(home, ".local", "state", "murmur");
   expect(readdirSync(fresh)).toEqual(expect.arrayContaining(["identity.json", "state.db"]));
   const db = new Database(join(fresh, "state.db"), { readonly: true });
   try {
