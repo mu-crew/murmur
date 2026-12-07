@@ -44,12 +44,18 @@ jobs:
       # Trusted publishing (OIDC) needs npm 11.5.1+; older npm fails with a
       # misleading 404.
       - run: npm install -g npm@^11.5.1
-      - name: Publish
-        run: npm publish --access public
+      # Create or update the GitHub release before npm publish so an OIDC
+      # failure still leaves the release in place and re-runs are idempotent.
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           python3 scripts/changelog-section.py CHANGELOG.md "$version" > notes.md
-          gh release create "$GITHUB_REF_NAME" --title "murmur $version" --notes-file notes.md --verify-tag
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "murmur $version" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" --title "murmur $version" --notes-file notes.md --verify-tag
+          fi
+      - name: Publish
+        run: npm publish --access public
