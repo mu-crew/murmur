@@ -5,7 +5,12 @@ so it says what changed for a user rather than listing every commit.
 
 ## Unreleased
 
+## 3.3.0
+
+- **Unified state directory (`~/.local/state/murmur`).** Moved canonical state from `~/.local/state/murmur3` to `~/.local/state/murmur`, matching `~/.config/murmur`. First-run migration copies `identity.json` and peers from `murmur3` automatically.
+- **Grok Build replaces cursor-agent.** Grok emits `app=grok` natively over OSC 7501; dropped the `cursor-agent` → `cursor` tag remap and updated docs.
 - Hints and messages name `muster`, the picker formerly called tsesh (see the muster 3.0.0 release).
+- **Nix flake & CI.** Added `flake.nix` and standardized CI on Node 26.
 
 ## 3.2.0
 
